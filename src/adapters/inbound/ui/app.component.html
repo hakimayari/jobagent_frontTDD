@@ -1,0 +1,314 @@
+<main class="mx-auto w-[calc(100%_-_24px)] max-w-[1800px] px-3 pb-14 pt-8 sm:w-[calc(100%_-_48px)] sm:px-5 sm:pb-20 sm:pt-12">
+  <header class="mb-8">
+    <h1 class="mb-2 text-[clamp(2.4rem,6vw,3.6rem)] tracking-[-0.03em] text-rhone">JobAgent</h1>
+    <p class="mb-8 max-w-[56ch] text-[1.05rem] text-muted">Des offres trouvées sur les sites carrières et les plateformes d'emploi, comme LinkedIn et Welcome to the Jungle.
+       L'agent relance vos recherches chaque jour à 8h.</p>
+  </header>
+
+  <nav class="mb-5 flex gap-2 border-b border-line" aria-label="Navigation principale">
+    <button
+      type="button"
+      class="flex-1 cursor-pointer border-0 border-b-[3px] border-transparent bg-transparent px-2 py-2.5 text-sm font-bold text-muted hover:text-rhone sm:flex-none sm:px-4 sm:text-base"
+      [class.border-rhone]="activeTab === 'search'"
+      [class.text-rhone]="activeTab === 'search'"
+      [attr.aria-current]="activeTab === 'search' ? 'page' : null"
+      (click)="selectTab('search')">
+      Recherche
+    </button>
+    <button
+      type="button"
+      class="flex-1 cursor-pointer border-0 border-b-[3px] border-transparent bg-transparent px-2 py-2.5 text-sm font-bold text-muted hover:text-rhone sm:flex-none sm:px-4 sm:text-base"
+      [class.border-rhone]="activeTab === 'offers'"
+      [class.text-rhone]="activeTab === 'offers'"
+      [attr.aria-current]="activeTab === 'offers' ? 'page' : null"
+      (click)="selectTab('offers')">
+      Toutes les offres
+    </button>
+    <button
+      type="button"
+      class="flex-1 cursor-pointer border-0 border-b-[3px] border-transparent bg-transparent px-2 py-2.5 text-sm font-bold text-muted hover:text-rhone sm:flex-none sm:px-4 sm:text-base"
+      [class.border-rhone]="activeTab === 'applied'"
+      [class.text-rhone]="activeTab === 'applied'"
+      [attr.aria-current]="activeTab === 'applied' ? 'page' : null"
+      (click)="selectTab('applied')">
+      Postulé
+    </button>
+    <button
+      type="button"
+      class="flex-1 cursor-pointer border-0 border-b-[3px] border-transparent bg-transparent px-2 py-2.5 text-sm font-bold text-muted hover:text-rhone sm:flex-none sm:px-4 sm:text-base"
+      [class.border-rhone]="activeTab === 'dashboard'"
+      [class.text-rhone]="activeTab === 'dashboard'"
+      [attr.aria-current]="activeTab === 'dashboard' ? 'page' : null"
+      (click)="selectTab('dashboard')">
+      Dashboard
+    </button>
+  </nav>
+
+  @if (activeTab === 'search') {
+    <form class="grid grid-cols-1 items-end gap-3 rounded-xl border-2 border-rhone bg-surface p-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]" (ngSubmit)="launch()">
+      <label class="grid min-w-0 gap-1 text-sm text-muted">Intitulé
+        <input class="w-full min-w-0 rounded-md border border-line bg-white px-3 py-2.5 text-[1.05rem] text-ink" name="title" [(ngModel)]="title" placeholder="développeur web" autocomplete="off">
+      </label>
+      <label class="grid min-w-0 gap-1 text-sm text-muted">Lieu
+        <input class="w-full min-w-0 rounded-md border border-line bg-white px-3 py-2.5 text-[1.05rem] text-ink" name="location" [(ngModel)]="location" placeholder="Lyon" autocomplete="off">
+      </label>
+      <button class="cursor-pointer rounded-md border-0 bg-rhone px-5 py-3 font-bold text-white hover:bg-[#123348] disabled:cursor-not-allowed disabled:opacity-50" type="submit" [disabled]="!title.trim() || !location.trim() || busy">
+        {{ busy ? 'Lancement…' : "Lancer l'agent" }}
+      </button>
+    </form>
+
+    @if (error) { <p class="text-err" role="alert">{{ error }}</p> }
+
+    @if (searches.length) {
+      <section class="my-6 flex flex-wrap items-center gap-2" aria-label="Recherches enregistrées">
+        <span class="mr-1 text-sm text-muted">Recherches suivies</span>
+        @for (s of searches; track s.id) {
+          <span class="inline-flex overflow-hidden rounded-full border border-line bg-surface" [class.border-rhone]="s.id === selectedId" [class.ring-1]="s.id === selectedId" [class.ring-rhone]="s.id === selectedId">
+            <button type="button" class="cursor-pointer border-0 bg-transparent px-3 py-1.5 text-ink" (click)="select(s.id)">
+              {{ s.title }}, {{ s.location }}
+              @if (isRunning(s)) { <i class="ml-1.5 inline-block h-[9px] w-[9px] animate-pulse rounded-full bg-soie motion-reduce:animate-none" title="En cours"></i> }
+            </button>
+            <button type="button" class="cursor-pointer border-0 bg-transparent px-2 py-1.5 text-muted hover:text-err" (click)="remove(s)" [attr.aria-label]="'Supprimer ' + s.title">×</button>
+          </span>
+        }
+      </section>
+    }
+
+    @if (selected; as s) {
+      <section class="my-4 mb-2 text-muted">
+        @if (isRunning(s)) {
+          <p><i class="mr-1.5 inline-block h-[9px] w-[9px] animate-pulse rounded-full bg-soie motion-reduce:animate-none"></i> L'agent parcourt les sites carrières… cela prend en général 1 à 2 minutes.</p>
+        } @else if (s.status === 'error') {
+          <p class="text-err">La dernière recherche a échoué : {{ s.lastError }}
+            <button type="button" class="cursor-pointer border-0 bg-transparent pl-1.5 text-rhone underline" (click)="rerun(s)">Réessayer</button></p>
+        } @else {
+          <p>{{ jobs.length }} offre(s) trouvée(s).
+            @if (s.lastRunAt) { Dernière recherche le {{ s.lastRunAt | date: 'dd/MM/yyyy à HH:mm' }}. }
+            <button type="button" class="cursor-pointer border-0 bg-transparent pl-1.5 text-rhone underline" (click)="rerun(s)">Relancer maintenant</button></p>
+        }
+      </section>
+
+      @if (jobs.length) {
+        <ng-container
+          [ngTemplateOutlet]="jobCards"
+          [ngTemplateOutletContext]="{ $implicit: jobs }">
+        </ng-container>
+      } @else if (!isRunning(s)) {
+        <p class="mt-6 text-muted">Aucune offre pour l'instant. Relancez l'agent ou essayez un intitulé plus large.</p>
+      }
+    } @else if (!searches.length) {
+      <p class="mt-6 text-muted">Saisissez un intitulé et un lieu pour lancer votre première recherche.</p>
+    }
+  } @else if (activeTab === 'dashboard') {
+    <section aria-labelledby="dashboard-title">
+      <div class="mb-6 flex items-center justify-between gap-4 max-sm:flex-col max-sm:items-stretch">
+        <div>
+          <h2 class="m-0 text-2xl font-bold text-rhone" id="dashboard-title">Dashboard</h2>
+          <p class="mt-1 text-muted">Vue d’ensemble de vos offres et candidatures.</p>
+        </div>
+        <button class="cursor-pointer rounded-md border border-rhone bg-surface px-3.5 py-2.5 font-bold text-rhone hover:bg-rhone hover:text-white disabled:cursor-wait disabled:opacity-50 max-sm:self-start" type="button" [disabled]="allJobsLoading" (click)="loadAllJobs()">
+          {{ allJobsLoading ? 'Chargement…' : 'Actualiser' }}
+        </button>
+      </div>
+
+      @if (offersError) {
+        <p class="text-err" role="alert">{{ offersError }}</p>
+      } @else if (allJobsLoading) {
+        <p class="mt-6 text-muted" role="status">Chargement des statistiques…</p>
+      } @else {
+        <div class="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <article class="rounded-xl border border-line bg-surface p-5">
+            <p class="m-0 text-sm font-medium text-muted">Offres enregistrées</p>
+            <p class="mb-1 mt-2 text-3xl font-bold text-rhone">{{ dashboardStats.totalOffers }}</p>
+            <p class="m-0 text-sm text-muted">Toutes vos recherches</p>
+          </article>
+          <article class="rounded-xl border border-line bg-surface p-5">
+            <p class="m-0 text-sm font-medium text-muted">Candidatures envoyées</p>
+            <p class="mb-1 mt-2 text-3xl font-bold text-rhone">{{ dashboardStats.appliedOffers }}</p>
+            <p class="m-0 text-sm text-muted">{{ dashboardStats.totalOffers ? (dashboardStats.appliedOffers / dashboardStats.totalOffers * 100 | number: '1.0-0') : 0 }} % des offres</p>
+          </article>
+          <article class="rounded-xl border border-line bg-surface p-5">
+            <p class="m-0 text-sm font-medium text-muted">Refus reçus</p>
+            <p class="mb-1 mt-2 text-3xl font-bold text-red-600">{{ dashboardStats.rejectedOffers }}</p>
+            <p class="m-0 text-sm text-muted">{{ dashboardStats.rejectionRate }} % des candidatures</p>
+          </article>
+          <article class="rounded-xl border border-line bg-surface p-5">
+            <p class="m-0 text-sm font-medium text-muted">En attente de réponse</p>
+            <p class="mb-1 mt-2 text-3xl font-bold text-rhone">{{ dashboardStats.waitingOffers }}</p>
+            <p class="m-0 text-sm text-muted">Candidatures sans refus enregistré</p>
+          </article>
+        </div>
+
+        <div class="grid grid-cols-1 gap-5 xl:grid-cols-2">
+          <article class="rounded-xl border border-line bg-surface p-5">
+            <h3 class="m-0 text-lg font-bold text-rhone">Répartition des offres</h3>
+            <p class="mb-5 mt-1 text-sm text-muted">Statut actuel de chaque offre enregistrée.</p>
+            <div class="space-y-5">
+              @for (stat of dashboardStatusRows; track stat.label) {
+                <div>
+                  <div class="mb-1.5 flex items-center justify-between gap-3 text-sm">
+                    <span class="text-ink">{{ stat.label }}</span>
+                    <span class="font-bold text-ink">{{ stat.value }}</span>
+                  </div>
+                  <div class="h-3 overflow-hidden rounded-full bg-[#edf1f3]">
+                    <div
+                      class="h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none"
+                      [style.width.%]="dashboardStats.totalOffers ? stat.value / dashboardStats.totalOffers * 100 : 0"
+                      [style.backgroundColor]="stat.color"
+                      role="progressbar"
+                      [attr.aria-label]="stat.label"
+                      [attr.aria-valuenow]="stat.value"
+                      [attr.aria-valuemax]="dashboardStats.totalOffers">
+                    </div>
+                  </div>
+                </div>
+              }
+            </div>
+          </article>
+
+          <article class="rounded-xl border border-line bg-surface p-5">
+            <h3 class="m-0 text-lg font-bold text-rhone">Offres par recherche</h3>
+            <p class="mb-5 mt-1 text-sm text-muted">Comparaison des offres trouvées et de leur suivi.</p>
+            @if (dashboardStats.bySearch.length) {
+              <div class="mb-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted">
+                <span><i class="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-slate-400"></i>À postuler</span>
+                <span><i class="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-rhone"></i>En attente</span>
+                <span><i class="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-red-600"></i>Refusées</span>
+              </div>
+              <div class="space-y-5">
+                @for (search of dashboardStats.bySearch; track search.searchId) {
+                  <div>
+                    <div class="mb-1.5 flex items-center justify-between gap-3">
+                      <p class="m-0 min-w-0 truncate text-sm font-semibold text-ink">{{ search.title }}, {{ search.location }}</p>
+                      <span class="shrink-0 text-sm font-bold text-ink">{{ search.totalOffers }}</span>
+                    </div>
+                    <div
+                      class="flex h-3 overflow-hidden rounded-full bg-[#edf1f3]"
+                      role="img"
+                      [attr.aria-label]="search.title + ', ' + search.totalOffers + ' offre(s), ' + search.appliedOffers + ' candidature(s), ' + search.rejectedOffers + ' refus'">
+                      <span class="h-full bg-slate-400" [style.width.%]="search.notAppliedOffers / maxSearchOffers * 100"></span>
+                      <span class="h-full bg-rhone" [style.width.%]="search.waitingOffers / maxSearchOffers * 100"></span>
+                      <span class="h-full bg-red-600" [style.width.%]="search.rejectedOffers / maxSearchOffers * 100"></span>
+                    </div>
+                    <p class="mb-0 mt-1 text-xs text-muted">{{ search.appliedOffers }} postulée(s) · {{ search.rejectedOffers }} refusée(s)</p>
+                  </div>
+                }
+              </div>
+            } @else {
+              <p class="m-0 text-sm text-muted">Aucune recherche enregistrée pour l’instant.</p>
+            }
+          </article>
+        </div>
+      }
+    </section>
+  } @else {
+    <section aria-labelledby="offers-title">
+      <div class="flex items-center justify-between gap-4 max-sm:flex-col max-sm:items-stretch">
+        <div>
+          <h2 class="m-0 text-2xl font-bold text-rhone" id="offers-title">{{ activeTab === 'applied' ? 'Offres postulées' : 'Toutes les offres enregistrées' }}</h2>
+          <p class="mt-1 text-muted">{{ visibleJobs.length }} offre(s) {{ activeTab === 'applied' ? 'postulée(s)' : 'dans la base de données' }}</p>
+        </div>
+        <div class="flex items-center gap-3 max-sm:justify-between">
+          @if (activeTab === 'offers') {
+            <span class="rounded-md border border-line bg-surface px-3.5 py-2.5 text-sm font-bold text-rhone" aria-live="polite">
+              {{ visibleJobs.length }} offre(s) affichée(s)
+            </span>
+          }
+          <button class="cursor-pointer rounded-md border border-rhone bg-surface px-3.5 py-2.5 font-bold text-rhone hover:bg-rhone hover:text-white disabled:cursor-wait disabled:opacity-50" type="button" [disabled]="allJobsLoading" (click)="loadAllJobs()">
+            {{ allJobsLoading ? 'Chargement…' : 'Actualiser' }}
+          </button>
+        </div>
+      </div>
+
+      @if (offersError) {
+        <p class="text-err" role="alert">{{ offersError }}</p>
+      } @else if (allJobsLoading) {
+        <p class="mt-6 text-muted" role="status">Chargement des offres…</p>
+      } @else if (visibleJobs.length) {
+        <ng-container
+          [ngTemplateOutlet]="jobCards"
+          [ngTemplateOutletContext]="{ $implicit: visibleJobs }">
+        </ng-container>
+      } @else {
+        <p class="mt-6 text-muted">
+          {{ activeTab === 'applied' ? 'Aucune offre postulée pour l’instant.' : 'Aucune offre enregistrée pour l’instant.' }}
+        </p>
+      }
+    </section>
+  }
+
+  <ng-template #jobCards let-offers>
+    <section class="mt-4 grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Offres d'emploi">
+      @for (j of offers; track j.id) {
+        <article
+          class="flex min-h-[270px] min-w-0 flex-col overflow-hidden rounded-xl border border-l-[5px] border-line bg-surface transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_8px_22px_rgb(18_32_43_/_10%)] motion-reduce:transition-none"
+          [class.border-l-soie]="isNew(j)"
+          [class.border-rhone]="expandedJobId === j.id"
+          [class.border-l-rhone]="expandedJobId === j.id">
+          <button
+            type="button"
+            class="grid w-full min-w-0 flex-1 content-between gap-3 border-0 bg-transparent p-[18px] text-left text-ink"
+            (click)="toggleJob(j.id)"
+            [attr.aria-expanded]="expandedJobId === j.id"
+            [attr.aria-controls]="'job-details-' + j.id">
+            <span class="flex items-start justify-between gap-3">
+              <h2 class="m-0 line-clamp-2 overflow-hidden break-words text-xl font-bold transition-colors hover:text-rhone motion-reduce:transition-none">{{ j.title }}</h2>
+              @if (isNew(j)) { <span class="shrink-0 whitespace-nowrap rounded bg-soie px-2 py-0.5 text-xs font-bold text-[#3a2a00]">Nouveau</span> }
+            </span>
+            @if (j.description) { <span class="line-clamp-4 break-words leading-relaxed text-muted">{{ j.description }}</span> }
+          </button>
+          <div class="animate-reveal px-[18px] pb-[18px] motion-reduce:animate-none" [id]="'job-details-' + j.id" [hidden]="expandedJobId !== j.id">
+            <p class="mb-3 font-medium">{{ j.company }}
+              @if (j.location) { <span>, {{ j.location }}</span> }
+              @if (j.contract) { <span class="ml-2 rounded border border-line px-2 py-0.5 text-sm text-muted">{{ j.contract }}</span> }
+            </p>
+            <a class="font-bold text-rhone" [href]="j.url" target="_blank" rel="noopener noreferrer">Voir l'offre sur le site de l'entreprise</a>
+          </div>
+          <footer class="mt-auto flex items-center justify-between gap-2 px-3.5 pb-3.5">
+            <time class="text-xs text-muted" [attr.datetime]="j.foundAt">
+              Trouvée le {{ j.foundAt | date: 'dd/MM/yyyy' }}
+            </time>
+            <div class="flex flex-none items-center gap-1">
+              <button
+                type="button"
+                class="grid h-9 w-9 flex-none cursor-pointer place-items-center rounded-full border border-line bg-transparent text-muted transition-colors disabled:cursor-wait disabled:opacity-50"
+                [class.border-gray-800]="j.appliedAt !== null"
+                [class.bg-gray-800]="j.appliedAt !== null"
+                [class.text-white]="j.appliedAt !== null"
+                [disabled]="updatingApplication.has(j.id)"
+                [attr.aria-label]="j.appliedAt ? 'Retirer de l’onglet Postulé' : 'Marquer comme postulé'"
+                [title]="j.appliedAt ? 'Retirer de l’onglet Postulé' : 'Marquer comme postulé'"
+                (click)="toggleApplication(j); $event.stopPropagation()">
+                <svg class="h-[18px] w-[18px] fill-current" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zm17.71-10.04a1 1 0 0 0 0-1.42l-2.5-2.5a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 2-1.66z"/>
+                </svg>
+              </button>
+              @if (activeTab === 'applied') {
+                <button
+                  type="button"
+                  class="grid h-9 w-9 flex-none cursor-pointer place-items-center rounded-full border-0 bg-transparent text-red-600 hover:text-red-800 disabled:cursor-wait disabled:opacity-50"
+                  [disabled]="updatingRejection.has(j.id)"
+                  [attr.aria-label]="j.rejectedAt ? 'Annuler le refus' : 'Marquer comme refusée'"
+                  [attr.aria-pressed]="j.rejectedAt !== null"
+                  [title]="j.rejectedAt ? 'Annuler le refus' : 'Marquer comme refusée'"
+                  (click)="toggleRejection(j); $event.stopPropagation()">
+                  @if (j.rejectedAt !== null) {
+                    <svg class="h-9 w-9" viewBox="0 0 24 24" aria-hidden="true">
+                      <circle cx="12" cy="12" r="10" fill="#ff3037" stroke="#000" stroke-width="1.2"/>
+                      <path d="m7 4.8 5 5 5-5L19.2 7l-5 5 5 5-2.2 2.2-5-5-5 5L4.8 17l5-5-5-5L7 4.8Z" fill="#fff" stroke="#000" stroke-width="1.1" stroke-linejoin="round"/>
+                    </svg>
+                  } @else {
+                    <svg class="h-9 w-9" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.7"/>
+                      <path d="m8.5 8.5 7 7m0-7-7 7" stroke="currentColor" stroke-width="2.1" stroke-linecap="square"/>
+                    </svg>
+                  }
+                </button>
+              }
+            </div>
+          </footer>
+        </article>
+      }
+    </section>
+  </ng-template>
+</main>

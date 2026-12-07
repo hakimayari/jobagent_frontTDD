@@ -1,0 +1,18 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    @apply m-0 min-h-full;
+  }
+
+  body {
+    @apply min-h-screen bg-bg font-sans leading-normal text-ink;
+  }
+
+  :focus-visible {
+    @apply outline outline-[3px] outline-offset-[3px] outline-soie;
+  }
+}
