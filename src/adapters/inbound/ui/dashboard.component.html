@@ -1,0 +1,101 @@
+<section aria-labelledby="dashboard-title">
+  <div class="mb-6 flex items-center justify-between gap-4 max-sm:flex-col max-sm:items-stretch">
+    <div>
+      <h2 class="m-0 text-2xl font-bold text-rhone" id="dashboard-title">Dashboard</h2>
+      <p class="mt-1 text-muted">Vue d’ensemble de vos offres et candidatures.</p>
+    </div>
+    <button class="cursor-pointer rounded-md border border-rhone bg-surface px-3.5 py-2.5 font-bold text-rhone hover:bg-rhone hover:text-white disabled:cursor-wait disabled:opacity-50 max-sm:self-start" type="button" [disabled]="loading" (click)="refreshRequested.emit()">
+      {{ loading ? 'Chargement…' : 'Actualiser' }}
+    </button>
+  </div>
+
+  @if (error) {
+    <p class="text-err" role="alert">{{ error }}</p>
+  } @else if (loading) {
+    <p class="mt-6 text-muted" role="status">Chargement des statistiques…</p>
+  } @else {
+    <div class="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <article class="rounded-xl border border-line bg-surface p-5">
+        <p class="m-0 text-sm font-medium text-muted">Offres enregistrées</p>
+        <p class="mb-1 mt-2 text-3xl font-bold text-rhone">{{ stats.totalOffers }}</p>
+        <p class="m-0 text-sm text-muted">Toutes vos recherches</p>
+      </article>
+      <article class="rounded-xl border border-line bg-surface p-5">
+        <p class="m-0 text-sm font-medium text-muted">Candidatures envoyées</p>
+        <p class="mb-1 mt-2 text-3xl font-bold text-rhone">{{ stats.appliedOffers }}</p>
+        <p class="m-0 text-sm text-muted">{{ stats.totalOffers ? (stats.appliedOffers / stats.totalOffers * 100 | number: '1.0-0') : 0 }} % des offres</p>
+      </article>
+      <article class="rounded-xl border border-line bg-surface p-5">
+        <p class="m-0 text-sm font-medium text-muted">Refus reçus</p>
+        <p class="mb-1 mt-2 text-3xl font-bold text-red-600">{{ stats.rejectedOffers }}</p>
+        <p class="m-0 text-sm text-muted">{{ stats.rejectionRate }} % des candidatures</p>
+      </article>
+      <article class="rounded-xl border border-line bg-surface p-5">
+        <p class="m-0 text-sm font-medium text-muted">En attente de réponse</p>
+        <p class="mb-1 mt-2 text-3xl font-bold text-rhone">{{ stats.waitingOffers }}</p>
+        <p class="m-0 text-sm text-muted">Candidatures sans refus enregistré</p>
+      </article>
+    </div>
+
+    <div class="grid grid-cols-1 gap-5 xl:grid-cols-2">
+      <article class="rounded-xl border border-line bg-surface p-5">
+        <h3 class="m-0 text-lg font-bold text-rhone">Répartition des offres</h3>
+        <p class="mb-5 mt-1 text-sm text-muted">Statut actuel de chaque offre enregistrée.</p>
+        <div class="space-y-5">
+          @for (stat of statusRows; track stat.label) {
+            <div>
+              <div class="mb-1.5 flex items-center justify-between gap-3 text-sm">
+                <span class="text-ink">{{ stat.label }}</span>
+                <span class="font-bold text-ink">{{ stat.value }}</span>
+              </div>
+              <div class="h-3 overflow-hidden rounded-full bg-[#edf1f3]">
+                <div
+                  class="h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none"
+                  [style.width.%]="stats.totalOffers ? stat.value / stats.totalOffers * 100 : 0"
+                  [style.backgroundColor]="stat.color"
+                  role="progressbar"
+                  [attr.aria-label]="stat.label"
+                  [attr.aria-valuenow]="stat.value"
+                  [attr.aria-valuemax]="stats.totalOffers">
+                </div>
+              </div>
+            </div>
+          }
+        </div>
+      </article>
+
+      <article class="rounded-xl border border-line bg-surface p-5">
+        <h3 class="m-0 text-lg font-bold text-rhone">Offres par recherche</h3>
+        <p class="mb-5 mt-1 text-sm text-muted">Comparaison des offres trouvées et de leur suivi.</p>
+        @if (stats.bySearch.length) {
+          <div class="mb-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted">
+            <span><i class="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-slate-400"></i>À postuler</span>
+            <span><i class="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-rhone"></i>En attente</span>
+            <span><i class="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-red-600"></i>Refusées</span>
+          </div>
+          <div class="space-y-5">
+            @for (search of stats.bySearch; track search.searchId) {
+              <div>
+                <div class="mb-1.5 flex items-center justify-between gap-3">
+                  <p class="m-0 min-w-0 truncate text-sm font-semibold text-ink">{{ search.title }}, {{ search.location }}</p>
+                  <span class="shrink-0 text-sm font-bold text-ink">{{ search.totalOffers }}</span>
+                </div>
+                <div
+                  class="flex h-3 overflow-hidden rounded-full bg-[#edf1f3]"
+                  role="img"
+                  [attr.aria-label]="search.title + ', ' + search.totalOffers + ' offre(s), ' + search.appliedOffers + ' candidature(s), ' + search.rejectedOffers + ' refus'">
+                  <span class="h-full bg-slate-400" [style.width.%]="search.notAppliedOffers / maxSearchOffers * 100"></span>
+                  <span class="h-full bg-rhone" [style.width.%]="search.waitingOffers / maxSearchOffers * 100"></span>
+                  <span class="h-full bg-red-600" [style.width.%]="search.rejectedOffers / maxSearchOffers * 100"></span>
+                </div>
+                <p class="mb-0 mt-1 text-xs text-muted">{{ search.appliedOffers }} postulée(s) · {{ search.rejectedOffers }} refusée(s)</p>
+              </div>
+            }
+          </div>
+        } @else {
+          <p class="m-0 text-sm text-muted">Aucune recherche enregistrée pour l’instant.</p>
+        }
+      </article>
+    </div>
+  }
+</section>

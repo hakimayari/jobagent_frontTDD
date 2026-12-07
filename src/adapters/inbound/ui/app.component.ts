@@ -1,12 +1,12 @@
-import { DatePipe, DecimalPipe, NgTemplateOutlet } from '@angular/common';
+import { DatePipe } from '@angular/common';
 import { Component, OnDestroy, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subscription, interval } from 'rxjs';
 import { JobAgentUseCases } from '../../../application/job-agent.use-cases';
 import type { Job } from '../../../domain/job';
 import type { Search } from '../../../domain/search';
-import { calculateDashboardStats, type DashboardStats } from './dashboard-stats';
-import { toggleExpandedJob } from './job-card-state';
+import { DashboardComponent } from './dashboard.component';
+import { JobCardsComponent } from './job-cards.component';
 import { isSearchRunComplete } from './search-run-state';
 
 interface PendingSearchRun {
@@ -17,19 +17,13 @@ interface PendingSearchRun {
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [FormsModule, DatePipe, DecimalPipe, NgTemplateOutlet],
+  imports: [FormsModule, DatePipe, DashboardComponent, JobCardsComponent],
   templateUrl: './app.component.html',
 })
 export class AppComponent implements OnInit, OnDestroy {
   private readonly useCases = inject(JobAgentUseCases);
   private poll?: Subscription;
   private readonly pendingRuns = new Map<number, PendingSearchRun>();
-  private dashboardStatsCache: {
-    searches: Search[];
-    jobs: Job[];
-    stats: DashboardStats;
-  } | null = null;
-
   title = 'développeur web';
   location = 'Lyon';
   busy = false;
@@ -55,33 +49,6 @@ export class AppComponent implements OnInit, OnDestroy {
 
   get visibleJobs(): Job[] {
     return this.activeTab === 'applied' ? this.appliedJobs : this.allJobs;
-  }
-
-  get dashboardStats(): DashboardStats {
-    if (
-      !this.dashboardStatsCache
-      || this.dashboardStatsCache.searches !== this.searches
-      || this.dashboardStatsCache.jobs !== this.allJobs
-    ) {
-      this.dashboardStatsCache = {
-        searches: this.searches,
-        jobs: this.allJobs,
-        stats: calculateDashboardStats(this.searches, this.allJobs),
-      };
-    }
-    return this.dashboardStatsCache.stats;
-  }
-
-  get dashboardStatusRows() {
-    return [
-      { label: 'À postuler', value: this.dashboardStats.notAppliedOffers, color: '#94a3b8' },
-      { label: 'En attente de réponse', value: this.dashboardStats.waitingOffers, color: '#28708b' },
-      { label: 'Refusées', value: this.dashboardStats.rejectedOffers, color: '#dc2626' },
-    ];
-  }
-
-  get maxSearchOffers(): number {
-    return Math.max(1, ...this.dashboardStats.bySearch.map((search) => search.totalOffers));
   }
 
   ngOnInit(): void {
@@ -240,14 +207,6 @@ export class AppComponent implements OnInit, OnDestroy {
     } catch {
       this.error = 'La suppression a échoué. Réessayez.';
     }
-  }
-
-  toggleJob(id: number): void {
-    this.expandedJobId = toggleExpandedJob(this.expandedJobId, id);
-  }
-
-  isNew(job: Job): boolean {
-    return Date.now() - new Date(job.foundAt).getTime() < 24 * 3600 * 1000;
   }
 
   private trackSearchRun(searchId: number): void {
