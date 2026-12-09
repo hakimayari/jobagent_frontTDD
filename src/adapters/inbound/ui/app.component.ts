@@ -3,6 +3,7 @@ import { Component, OnDestroy, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subscription, interval } from 'rxjs';
 import { JobAgentUseCases } from '../../../application/job-agent.use-cases';
+import type { DashboardStats } from '../../../domain/dashboard-stats';
 import type { Job } from '../../../domain/job';
 import type { Search } from '../../../domain/search';
 import { DashboardComponent } from './dashboard.component';
@@ -14,6 +15,16 @@ interface PendingSearchRun {
   observedRunning: boolean;
 }
 
+const EMPTY_DASHBOARD_STATS: DashboardStats = {
+  totalOffers: 0,
+  appliedOffers: 0,
+  rejectedOffers: 0,
+  waitingOffers: 0,
+  notAppliedOffers: 0,
+  rejectionRate: 0,
+  bySearch: [],
+};
+
 @Component({
   selector: 'app-root',
   standalone: true,
@@ -24,6 +35,9 @@ export class AppComponent implements OnInit, OnDestroy {
   private readonly useCases = inject(JobAgentUseCases);
   private poll?: Subscription;
   private readonly pendingRuns = new Map<number, PendingSearchRun>();
+  private readonly offersPageSize = 30;
+  private jobsRequestId = 0;
+  private dashboardRequestId = 0;
   title = 'développeur web';
   location = 'Lyon';
   busy = false;
@@ -33,8 +47,14 @@ export class AppComponent implements OnInit, OnDestroy {
   jobs: Job[] = [];
   allJobs: Job[] = [];
   allJobsLoading = false;
+  offersTotal = 0;
+  appliedTotal = 0;
+  dashboardStats = EMPTY_DASHBOARD_STATS;
+  dashboardLoading = false;
+  dashboardError = '';
   selectedId: number | null = null;
   expandedJobId: number | null = null;
+  offersPage = 1;
   activeTab: 'search' | 'offers' | 'applied' | 'dashboard' = 'search';
   updatingApplication = new Set<number>();
   updatingRejection = new Set<number>();
@@ -51,13 +71,23 @@ export class AppComponent implements OnInit, OnDestroy {
     return this.activeTab === 'applied' ? this.appliedJobs : this.allJobs;
   }
 
+  get visibleJobsTotal(): number {
+    return this.activeTab === 'applied' ? this.appliedTotal : this.offersTotal;
+  }
+
+  get paginatedJobs(): Job[] {
+    return this.visibleJobs;
+  }
+
+  get offersPageCount(): number {
+    return Math.max(1, Math.ceil(this.visibleJobsTotal / this.offersPageSize));
+  }
+
   ngOnInit(): void {
     void this.refresh(true);
     this.poll = interval(4000).subscribe(() => {
       if (this.pendingRuns.size || this.searches.some((search) => search.status === 'running')) {
-        void this.refresh().then(() => {
-          if (this.activeTab !== 'search') void this.loadAllJobs();
-        });
+        void this.refresh().then(() => this.reloadActiveTab());
       }
     });
   }
@@ -153,7 +183,13 @@ export class AppComponent implements OnInit, OnDestroy {
     try {
       const updated = await this.useCases.setJobApplicationStatus(job.id, job.appliedAt === null);
       this.jobs = this.jobs.map((item) => item.id === updated.id ? updated : item);
-      this.allJobs = this.allJobs.map((item) => item.id === updated.id ? updated : item);
+      if (this.activeTab === 'applied' && updated.appliedAt === null) {
+        this.allJobs = this.allJobs.filter((item) => item.id !== updated.id);
+        this.appliedTotal = Math.max(0, this.appliedTotal - 1);
+        void this.loadAllJobs(this.offersPage);
+      } else {
+        this.allJobs = this.allJobs.map((item) => item.id === updated.id ? updated : item);
+      }
     } catch {
       const message = 'Impossible de modifier le statut de candidature. Réessayez.';
       if (this.activeTab === 'search') this.error = message;
@@ -181,20 +217,73 @@ export class AppComponent implements OnInit, OnDestroy {
   selectTab(tab: 'search' | 'offers' | 'applied' | 'dashboard'): void {
     this.activeTab = tab;
     this.expandedJobId = null;
-    if (tab !== 'search') void this.loadAllJobs();
+    if (tab === 'dashboard') {
+      void this.loadDashboardStats();
+    } else if (tab !== 'search') {
+      this.offersPage = 1;
+      void this.loadAllJobs(1);
+    }
   }
 
-  async loadAllJobs(): Promise<void> {
-    if (this.allJobsLoading) return;
+  async goToOffersPage(page: number): Promise<void> {
+    if (!Number.isInteger(page) || page < 1 || page > this.offersPageCount) return;
+    if (page === this.offersPage || this.allJobsLoading) return;
+    this.expandedJobId = null;
+    await this.loadAllJobs(page);
+  }
+
+  async loadAllJobs(page = this.offersPage): Promise<void> {
+    if (this.activeTab !== 'offers' && this.activeTab !== 'applied') return;
+    const requestId = ++this.jobsRequestId;
+    const appliedOnly = this.activeTab === 'applied';
     this.allJobsLoading = true;
     this.offersError = '';
     try {
-      this.allJobs = await this.useCases.listAllJobs();
+      let result = await this.useCases.listAllJobs(page, this.offersPageSize, appliedOnly);
+      if (requestId !== this.jobsRequestId) return;
+      if (result.totalPages !== null && page > result.totalPages) {
+        result = await this.useCases.listAllJobs(result.totalPages, this.offersPageSize, appliedOnly);
+      } else if (page > 1 && result.items.length === 0 && result.totalPages === null) {
+        const firstPage = await this.useCases.listAllJobs(1, this.offersPageSize, appliedOnly);
+        if (requestId !== this.jobsRequestId) return;
+        if (firstPage.total !== null) {
+          if (appliedOnly) this.appliedTotal = firstPage.total;
+          else this.offersTotal = firstPage.total;
+        }
+        if (firstPage.totalPages !== null && page > firstPage.totalPages) {
+          result = await this.useCases.listAllJobs(firstPage.totalPages, this.offersPageSize, appliedOnly);
+        }
+      }
+      if (requestId !== this.jobsRequestId) return;
+      this.allJobs = result.items;
+      this.offersPage = result.page;
+      if (result.total !== null) {
+        if (appliedOnly) this.appliedTotal = result.total;
+        else this.offersTotal = result.total;
+      }
       if (!this.allJobs.some((job) => job.id === this.expandedJobId)) this.expandedJobId = null;
     } catch {
-      this.offersError = 'Impossible de charger toutes les offres. Réessayez.';
+      if (requestId === this.jobsRequestId) {
+        this.offersError = 'Impossible de charger les offres. Réessayez.';
+      }
     } finally {
-      this.allJobsLoading = false;
+      if (requestId === this.jobsRequestId) this.allJobsLoading = false;
+    }
+  }
+
+  async loadDashboardStats(): Promise<void> {
+    const requestId = ++this.dashboardRequestId;
+    this.dashboardLoading = true;
+    this.dashboardError = '';
+    try {
+      const stats = await this.useCases.getDashboardStats();
+      if (requestId === this.dashboardRequestId) this.dashboardStats = stats;
+    } catch {
+      if (requestId === this.dashboardRequestId) {
+        this.dashboardError = 'Impossible de charger les statistiques. Réessayez.';
+      }
+    } finally {
+      if (requestId === this.dashboardRequestId) this.dashboardLoading = false;
     }
   }
 
@@ -215,5 +304,13 @@ export class AppComponent implements OnInit, OnDestroy {
       lastRunAt: search?.lastRunAt ?? null,
       observedRunning: search?.status === 'running',
     });
+  }
+
+  private reloadActiveTab(): void {
+    if (this.activeTab === 'dashboard') {
+      void this.loadDashboardStats();
+    } else if (this.activeTab !== 'search') {
+      void this.loadAllJobs();
+    }
   }
 }

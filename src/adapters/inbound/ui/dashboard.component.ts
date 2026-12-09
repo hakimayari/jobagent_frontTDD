@@ -1,8 +1,16 @@
 import { DecimalPipe } from '@angular/common';
 import { Component, EventEmitter, Input, Output } from '@angular/core';
-import type { Job } from '../../../domain/job';
-import type { Search } from '../../../domain/search';
-import { calculateDashboardStats, type DashboardStats } from './dashboard-stats';
+import type { DashboardStats } from '../../../domain/dashboard-stats';
+
+const EMPTY_STATS: DashboardStats = {
+  totalOffers: 0,
+  appliedOffers: 0,
+  rejectedOffers: 0,
+  waitingOffers: 0,
+  notAppliedOffers: 0,
+  rejectionRate: 0,
+  bySearch: [],
+};
 
 @Component({
   selector: 'app-dashboard',
@@ -11,33 +19,11 @@ import { calculateDashboardStats, type DashboardStats } from './dashboard-stats'
   templateUrl: './dashboard.component.html',
 })
 export class DashboardComponent {
-  @Input() searches: Search[] = [];
-  @Input() jobs: Job[] = [];
+  @Input() stats: DashboardStats = EMPTY_STATS;
   @Input() loading = false;
   @Input() error = '';
 
   @Output() refreshRequested = new EventEmitter<void>();
-
-  private statsCache: {
-    searches: Search[];
-    jobs: Job[];
-    stats: DashboardStats;
-  } | null = null;
-
-  get stats(): DashboardStats {
-    if (
-      !this.statsCache
-      || this.statsCache.searches !== this.searches
-      || this.statsCache.jobs !== this.jobs
-    ) {
-      this.statsCache = {
-        searches: this.searches,
-        jobs: this.jobs,
-        stats: calculateDashboardStats(this.searches, this.jobs),
-      };
-    }
-    return this.statsCache.stats;
-  }
 
   get statusRows() {
     return [

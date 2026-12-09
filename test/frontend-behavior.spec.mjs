@@ -24,23 +24,27 @@ test('createSearch trims the search values before calling the API port', async (
   assert.deepEqual(created, { title: 'développeur web', location: 'Lyon' });
 });
 
-test('listAllJobs uses the unfiltered jobs endpoint', async () => {
-  const requestedSearchIds = [];
+test('listAllJobs forwards pagination and applied-offer filters to the API port', async () => {
+  let request;
   const api = {
-    searches: async () => [],
-    create: async () => {},
-    run: async () => {},
-    remove: async () => {},
-    jobs: async (searchId) => {
-      requestedSearchIds.push(searchId);
-      return [];
+    jobsPage: async (page, limit, appliedOnly) => {
+      request = { page, limit, appliedOnly };
+      return { items: [], total: 0, page, limit, totalPages: 1 };
     },
   };
   const useCases = new JobAgentUseCases(api);
 
-  await useCases.listAllJobs();
+  const result = await useCases.listAllJobs(2, 30, true);
 
-  assert.deepEqual(requestedSearchIds, [undefined]);
+  assert.deepEqual(request, { page: 2, limit: 30, appliedOnly: true });
+  assert.deepEqual(result, { items: [], total: 0, page: 2, limit: 30, totalPages: 1 });
+});
+
+test('getDashboardStats delegates aggregated statistics to the API port', async () => {
+  const stats = { totalOffers: 0, appliedOffers: 0, rejectedOffers: 0, waitingOffers: 0, notAppliedOffers: 0, rejectionRate: 0, bySearch: [] };
+  const useCases = new JobAgentUseCases({ dashboardStats: async () => stats });
+
+  assert.equal(await useCases.getDashboardStats(), stats);
 });
 
 test('setJobApplicationStatus delegates the applied state to the API port', async () => {

@@ -105,23 +105,22 @@
     }
   } @else if (activeTab === 'dashboard') {
     <app-dashboard
-      [searches]="searches"
-      [jobs]="allJobs"
-      [loading]="allJobsLoading"
-      [error]="offersError"
-      (refreshRequested)="loadAllJobs()">
+      [stats]="dashboardStats"
+      [loading]="dashboardLoading"
+      [error]="dashboardError"
+      (refreshRequested)="loadDashboardStats()">
     </app-dashboard>
   } @else {
     <section aria-labelledby="offers-title">
       <div class="flex items-center justify-between gap-4 max-sm:flex-col max-sm:items-stretch">
         <div>
           <h2 class="m-0 text-2xl font-bold text-rhone" id="offers-title">{{ activeTab === 'applied' ? 'Offres postulées' : 'Toutes les offres enregistrées' }}</h2>
-          <p class="mt-1 text-muted">{{ visibleJobs.length }} offre(s) {{ activeTab === 'applied' ? 'postulée(s)' : 'dans la base de données' }}</p>
+          <p class="mt-1 text-muted">{{ visibleJobsTotal }} offre(s) {{ activeTab === 'applied' ? 'postulée(s)' : 'dans la base de données' }}</p>
         </div>
         <div class="flex items-center gap-3 max-sm:justify-between">
           @if (activeTab === 'offers') {
             <span class="rounded-md border border-line bg-surface px-3.5 py-2.5 text-sm font-bold text-rhone" aria-live="polite">
-              {{ visibleJobs.length }} offre(s) affichée(s)
+              {{ offersTotal }} offre(s) au total
             </span>
           }
           <button class="cursor-pointer rounded-md border border-rhone bg-surface px-3.5 py-2.5 font-bold text-rhone hover:bg-rhone hover:text-white disabled:cursor-wait disabled:opacity-50" type="button" [disabled]="allJobsLoading" (click)="loadAllJobs()">
@@ -136,7 +135,7 @@
         <p class="mt-6 text-muted" role="status">Chargement des offres…</p>
       } @else if (visibleJobs.length) {
         <app-job-cards
-          [offers]="visibleJobs"
+          [offers]="paginatedJobs"
           [expandedJobId]="expandedJobId"
           [showRejectionAction]="activeTab === 'applied'"
           [updatingApplication]="updatingApplication"
@@ -145,6 +144,27 @@
           (applicationStatusChange)="toggleApplication($event)"
           (rejectionStatusChange)="toggleRejection($event)">
         </app-job-cards>
+        @if ((activeTab === 'offers' || activeTab === 'applied') && offersPageCount > 1) {
+          <nav
+            class="mt-6 flex items-center justify-center gap-3"
+            [attr.aria-label]="activeTab === 'applied' ? 'Pagination des offres postulées' : 'Pagination des offres'">
+            <button
+              class="cursor-pointer rounded-md border border-rhone bg-surface px-3.5 py-2 font-bold text-rhone hover:bg-rhone hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+              type="button"
+              [disabled]="offersPage === 1 || allJobsLoading"
+              (click)="goToOffersPage(offersPage - 1)">
+              Précédent
+            </button>
+            <span aria-live="polite">Page {{ offersPage }} sur {{ offersPageCount }}</span>
+            <button
+              class="cursor-pointer rounded-md border border-rhone bg-surface px-3.5 py-2 font-bold text-rhone hover:bg-rhone hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+              type="button"
+              [disabled]="offersPage === offersPageCount || allJobsLoading"
+              (click)="goToOffersPage(offersPage + 1)">
+              Suivant
+            </button>
+          </nav>
+        }
       } @else {
         <p class="mt-6 text-muted">
           {{ activeTab === 'applied' ? 'Aucune offre postulée pour l’instant.' : 'Aucune offre enregistrée pour l’instant.' }}

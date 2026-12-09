@@ -12,3 +12,11 @@ export interface Job {
   appliedAt: string | null;
   rejectedAt: string | null;
 }
+
+export interface JobPage {
+  items: Job[];
+  total: number | null;
+  page: number;
+  limit: number;
+  totalPages: number | null;
+}

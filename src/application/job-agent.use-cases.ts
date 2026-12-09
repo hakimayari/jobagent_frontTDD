@@ -1,5 +1,6 @@
 import type { JobAgentPort } from './ports/job-agent.port';
-import type { Job } from '../domain/job';
+import type { Job, JobPage } from '../domain/job';
+import type { DashboardStats } from '../domain/dashboard-stats';
 import type { Search } from '../domain/search';
 
 export class JobAgentUseCases {
@@ -29,8 +30,12 @@ export class JobAgentUseCases {
     return this.jobAgent.jobs(searchId);
   }
 
-  listAllJobs(): Promise<Job[]> {
-    return this.jobAgent.jobs();
+  listAllJobs(page: number, limit: number, appliedOnly: boolean): Promise<JobPage> {
+    return this.jobAgent.jobsPage(page, limit, appliedOnly);
+  }
+
+  getDashboardStats(): Promise<DashboardStats> {
+    return this.jobAgent.dashboardStats();
   }
 
   setJobApplicationStatus(id: number, applied: boolean): Promise<Job> {
