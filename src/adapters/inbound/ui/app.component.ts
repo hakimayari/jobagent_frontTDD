@@ -1,18 +1,30 @@
 import { DatePipe } from '@angular/common';
 import { Component, OnDestroy, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Subscription, interval } from 'rxjs';
 import { JobAgentUseCases } from '../../../application/job-agent.use-cases';
+import type { AuthenticatedUser } from '../../../application/ports/authentication.port';
 import type { DashboardStats } from '../../../domain/dashboard-stats';
 import type { Job } from '../../../domain/job';
 import type { Search } from '../../../domain/search';
 import { DashboardComponent } from './dashboard.component';
 import { JobCardsComponent } from './job-cards.component';
+import { LoginComponent } from './login.component';
 import { isSearchRunComplete } from './search-run-state';
+import { AUTHENTICATION_PORT } from '../../outbound/http/authentication.token';
 
 interface PendingSearchRun {
   lastRunAt: string | null;
   observedRunning: boolean;
+}
+
+type AppTab = 'search' | 'offers' | 'applied' | 'dashboard';
+
+const APP_TABS: AppTab[] = ['search', 'offers', 'applied', 'dashboard'];
+
+function isAppTab(value: string | null): value is AppTab {
+  return APP_TABS.some((tab) => tab === value);
 }
 
 const EMPTY_DASHBOARD_STATS: DashboardStats = {
@@ -26,16 +38,21 @@ const EMPTY_DASHBOARD_STATS: DashboardStats = {
 };
 
 @Component({
-  selector: 'app-root',
+  selector: 'app-workspace',
   standalone: true,
-  imports: [FormsModule, DatePipe, DashboardComponent, JobCardsComponent],
+  imports: [FormsModule, DatePipe, DashboardComponent, JobCardsComponent, LoginComponent],
   templateUrl: './app.component.html',
 })
 export class AppComponent implements OnInit, OnDestroy {
   private readonly useCases = inject(JobAgentUseCases);
+  private readonly authentication = inject(AUTHENTICATION_PORT);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private poll?: Subscription;
+  private routeSubscription?: Subscription;
   private readonly pendingRuns = new Map<number, PendingSearchRun>();
   private readonly offersPageSize = 30;
+  private returnUrl = '/search';
   private jobsRequestId = 0;
   private dashboardRequestId = 0;
   title = 'développeur web';
@@ -55,9 +72,12 @@ export class AppComponent implements OnInit, OnDestroy {
   selectedId: number | null = null;
   expandedJobId: number | null = null;
   offersPage = 1;
-  activeTab: 'search' | 'offers' | 'applied' | 'dashboard' = 'search';
+  activeTab: AppTab = 'search';
   updatingApplication = new Set<number>();
   updatingRejection = new Set<number>();
+  authenticatedUser: AuthenticatedUser | null = null;
+  authChecking = true;
+  authError = '';
 
   get selected(): Search | undefined {
     return this.searches.find((search) => search.id === this.selectedId);
@@ -84,7 +104,67 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    this.routeSubscription = this.route.paramMap.subscribe((params) => {
+      const page = params.get('page');
+      if (page === 'login') {
+        if (this.authenticatedUser) this.navigate('/search', true);
+        return;
+      }
+      if (!isAppTab(page)) {
+        this.navigate('/search', true);
+        return;
+      }
+      if (this.activeTab === page) return;
+      this.activeTab = page;
+      this.expandedJobId = null;
+      if (this.authenticatedUser) this.activateTab(page);
+    });
+    void this.restoreSession();
+  }
+
+  private async restoreSession(): Promise<void> {
+    try {
+      this.authenticatedUser = await this.authentication.currentUser();
+      this.startSession();
+      if (this.router.url === '/login') this.navigate('/search', true);
+    } catch {
+      this.authenticatedUser = null;
+      this.returnUrl = this.router.url === '/login' ? '/search' : this.router.url;
+      if (this.router.url !== '/login') this.navigate('/login', true);
+    } finally {
+      this.authChecking = false;
+    }
+  }
+
+  onAuthenticated(user: AuthenticatedUser): void {
+    this.authenticatedUser = user;
+    this.authError = '';
+    this.startSession();
+    this.navigate(this.returnUrl, true);
+    this.returnUrl = '/search';
+  }
+
+  async logout(): Promise<void> {
+    this.authError = '';
+    try {
+      await this.authentication.logout();
+      this.returnUrl = this.router.url === '/login' ? '/search' : this.router.url;
+      this.poll?.unsubscribe();
+      this.poll = undefined;
+      this.authenticatedUser = null;
+      this.searches = [];
+      this.jobs = [];
+      this.allJobs = [];
+      this.navigate('/login', true);
+    } catch {
+      this.authError = 'Impossible de fermer la session. Réessayez.';
+    }
+  }
+
+  private startSession(): void {
     void this.refresh(true);
+    this.activateTab(this.activeTab);
+    if (this.poll) return;
     this.poll = interval(4000).subscribe(() => {
       if (this.pendingRuns.size || this.searches.some((search) => search.status === 'running')) {
         void this.refresh().then(() => this.reloadActiveTab());
@@ -94,6 +174,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.poll?.unsubscribe();
+    this.routeSubscription?.unsubscribe();
   }
 
   private async refresh(first = false): Promise<void> {
@@ -217,12 +298,25 @@ export class AppComponent implements OnInit, OnDestroy {
   selectTab(tab: 'search' | 'offers' | 'applied' | 'dashboard'): void {
     this.activeTab = tab;
     this.expandedJobId = null;
+    this.navigate(`/${tab}`);
+    this.activateTab(tab);
+  }
+
+  private activateTab(tab: AppTab): void {
     if (tab === 'dashboard') {
       void this.loadDashboardStats();
     } else if (tab !== 'search') {
       this.offersPage = 1;
       void this.loadAllJobs(1);
     }
+  }
+
+  private navigate(url: string, replaceUrl = false): void {
+    void this.router.navigateByUrl(url, { replaceUrl }).then((navigated) => {
+      if (!navigated) this.authError = 'Impossible de changer de page. Réessayez.';
+    }).catch(() => {
+      this.authError = 'Impossible de changer de page. Réessayez.';
+    });
   }
 
   async goToOffersPage(page: number): Promise<void> {

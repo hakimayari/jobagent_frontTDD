@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import scanner from '../scripts/check-sensitive-push.cjs';
+
+const { scanRef } = scanner;
+const testDirectory = path.dirname(fileURLToPath(import.meta.url));
+
+function createRepository(context) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'jobagent-secret-scan-'));
+  const git = (...args) => execFileSync('git', args, { cwd: directory, stdio: 'ignore' });
+  context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+
+  git('init', '-q');
+  git('config', 'user.name', 'Secret scan test');
+  git('config', 'user.email', 'secret-scan@example.test');
+  fs.writeFileSync(path.join(directory, 'README.md'), 'safe\n');
+  git('add', 'README.md');
+  git('commit', '-qm', 'base');
+  const base = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: directory, encoding: 'utf8' }).trim();
+
+  return {
+    directory,
+    base,
+    commitFile(file, contents) {
+      const target = path.join(directory, file);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, contents);
+      git('add', '--', file);
+      git('commit', '-qm', `add ${file}`);
+      return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: directory, encoding: 'utf8' }).trim();
+    },
+    removeFile(file) {
+      git('rm', '-q', '--', file);
+      git('commit', '-qm', `remove ${file}`);
+      return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: directory, encoding: 'utf8' }).trim();
+    },
+  };
+}
+
+test('scanRef blocks environment files committed for pushing', (context) => {
+  const repository = createRepository(context);
+  const contents = ['DATABASE_URL=', 'postgres://example\n'].join('');
+  const pushedCommit = repository.commitFile('.env', contents);
+
+  const findings = scanRef(pushedCommit, repository.base, repository.directory);
+
+  assert.deepEqual(findings.map(({ path: file, reason }) => ({ path: file, reason })), [
+    { path: '.env', reason: 'sensitive filename' },
+  ]);
+});
+
+test('scanRef detects credential-like assignments in ordinary source files', (context) => {
+  const repository = createRepository(context);
+  const fakeKey = 'notARealCredential123456789';
+  const source = ['export const ANTHROPIC_API_KEY = "', fakeKey, '";\n'].join('');
+  const pushedCommit = repository.commitFile('src/config.ts', source);
+
+  const findings = scanRef(pushedCommit, repository.base, repository.directory);
+
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].path, 'src/config.ts');
+  assert.equal(findings[0].reason, 'credential-like value');
+});
+
+test('scanRef detects credentials in package manager configuration files', (context) => {
+  const repository = createRepository(context);
+  const fixtureValue = 'notARealPackageToken123456789';
+  const config = ['//registry.npmjs.org/:_authToken=', fixtureValue, '\n'].join('');
+  const pushedCommit = repository.commitFile('.npmrc', config);
+
+  const findings = scanRef(pushedCommit, repository.base, repository.directory);
+
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].path, '.npmrc');
+  assert.equal(findings[0].reason, 'credential-like value');
+});
+
+test('scanRef catches a sensitive file even when a later commit deletes it', (context) => {
+  const repository = createRepository(context);
+  repository.commitFile('.env.production', 'TAVILY_API_KEY=example-placeholder\n');
+  const pushedCommit = repository.removeFile('.env.production');
+
+  const findings = scanRef(pushedCommit, repository.base, repository.directory);
+
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].path, '.env.production');
+});
+
+test('scanRef allows documented environment examples with placeholder values', (context) => {
+  const repository = createRepository(context);
+  const pushedCommit = repository.commitFile(
+    '.env.example',
+    'ANTHROPIC_API_KEY=your-anthropic-api-key\n',
+  );
+
+  assert.deepEqual(scanRef(pushedCommit, repository.base, repository.directory), []);
+});
+
+test('scanRef still blocks an actual credential placed in an example file', (context) => {
+  const repository = createRepository(context);
+  const fakeKey = 'notARealCredential123456789';
+  const pushedCommit = repository.commitFile(
+    '.env.example',
+    ['ANTHROPIC_API_KEY=', fakeKey, '\n'].join(''),
+  );
+
+  const findings = scanRef(pushedCommit, repository.base, repository.directory);
+
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].reason, 'credential-like value');
+});
+
+test('the installed pre-push hook blocks a push containing a sensitive file', (context) => {
+  const repository = createRepository(context);
+  const pushedCommit = repository.commitFile('.env.production', 'DATABASE_URL=private\n');
+  const projectRoot = path.resolve(testDirectory, '..');
+  const hooksDirectory = path.join(repository.directory, '.githooks');
+  const scriptsDirectory = path.join(repository.directory, 'scripts');
+  fs.mkdirSync(hooksDirectory);
+  fs.mkdirSync(scriptsDirectory);
+  fs.copyFileSync(path.join(projectRoot, '.githooks', 'pre-push'), path.join(hooksDirectory, 'pre-push'));
+  fs.copyFileSync(
+    path.join(projectRoot, 'scripts', 'check-sensitive-push.cjs'),
+    path.join(scriptsDirectory, 'check-sensitive-push.cjs'),
+  );
+  execFileSync('git', ['config', 'core.hooksPath', '.githooks'], { cwd: repository.directory });
+
+  const result = spawnSync('git', ['hook', 'run', 'pre-push'], {
+    cwd: repository.directory,
+    encoding: 'utf8',
+    input: `refs/heads/main ${pushedCommit} refs/heads/main ${repository.base}\n`,
+  });
+
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout + result.stderr, /Push bloqué/);
+  assert.match(result.stdout + result.stderr, /DATABASE_URL|sensitive filename/);
+});
+
+test('the scanner does not flag its own rules, tests, or hook documentation', (context) => {
+  const repository = createRepository(context);
+  const projectRoot = path.resolve(testDirectory, '..');
+  const files = [
+    '.githooks/pre-push',
+    'scripts/check-sensitive-push.cjs',
+    'test/check-sensitive-push.spec.mjs',
+  ];
+
+  for (const file of files) {
+    const target = path.join(repository.directory, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(path.join(projectRoot, file), target);
+  }
+  execFileSync('git', ['add', '-A'], { cwd: repository.directory });
+  execFileSync('git', ['commit', '-qm', 'add secret scan checks'], { cwd: repository.directory });
+  const pushedCommit = execFileSync('git', ['rev-parse', 'HEAD'], {
+    cwd: repository.directory,
+    encoding: 'utf8',
+  }).trim();
+
+  assert.deepEqual(scanRef(pushedCommit, repository.base, repository.directory), []);
+});

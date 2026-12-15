@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import '@angular/compiler';
+import { ActivatedRoute, Router } from '@angular/router';
+import { BehaviorSubject } from 'rxjs';
 import { angularCore, loadTypeScriptModule } from './helpers/angular-component-loader.mjs';
 
 const { AppComponent } = loadTypeScriptModule('src/adapters/inbound/ui/app.component.ts');
+const { AUTHENTICATION_PORT } = loadTypeScriptModule('src/adapters/outbound/http/authentication.token.ts');
 const { DashboardComponent } = loadTypeScriptModule('src/adapters/inbound/ui/dashboard.component.ts');
 const { JobCardsComponent } = loadTypeScriptModule('src/adapters/inbound/ui/job-cards.component.ts');
 const { JobAgentUseCases } = loadTypeScriptModule('src/application/job-agent.use-cases.ts');
@@ -33,12 +37,83 @@ function createSearch(overrides = {}) {
   };
 }
 
-function createApp(useCases) {
+function createApp(useCases, authentication = {
+  currentUser: async () => ({ id: 1, email: 'admin@example.com' }),
+  login: async () => ({ id: 1, email: 'admin@example.com' }),
+  logout: async () => {},
+}, initialUrl = '/search') {
+  const initialPage = initialUrl.slice(1);
+  const pageParameters = new BehaviorSubject({ get: () => initialPage });
+  const router = {
+    url: initialUrl,
+    navigateByUrl(url) {
+      this.url = url;
+      pageParameters.next({ get: () => url.slice(1) });
+      return Promise.resolve(true);
+    },
+  };
   const injector = angularCore.Injector.create({
-    providers: [{ provide: JobAgentUseCases, useValue: useCases }],
+    providers: [
+      { provide: JobAgentUseCases, useValue: useCases },
+      { provide: AUTHENTICATION_PORT, useValue: authentication },
+      { provide: ActivatedRoute, useValue: { paramMap: pageParameters.asObservable() } },
+      { provide: Router, useValue: router },
+    ],
   });
-  return angularCore.runInInjectionContext(injector, () => new AppComponent());
+  const app = angularCore.runInInjectionContext(injector, () => new AppComponent());
+  app.testRouter = router;
+  return app;
 }
+
+test('AppComponent restores the authenticated session before loading private data', async () => {
+  const calls = [];
+  let resolveSession;
+  const app = createApp({
+    listSearches: async () => { calls.push('searches'); return []; },
+  }, {
+    currentUser: () => new Promise((resolve) => { resolveSession = resolve; }),
+    logout: async () => {},
+  });
+
+  app.ngOnInit();
+  assert.equal(app.authChecking, true);
+  assert.deepEqual(calls, []);
+
+  resolveSession({ id: 1, email: 'admin@example.com' });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(app.authenticatedUser.email, 'admin@example.com');
+  assert.equal(app.authChecking, false);
+  assert.deepEqual(calls, ['searches']);
+  app.ngOnDestroy();
+});
+
+test('AppComponent follows the route on direct navigation and when changing tabs', async () => {
+  const calls = [];
+  const app = createApp({
+    listSearches: async () => [],
+    listAllJobs: async () => ({ items: [], total: 0, page: 1, totalPages: 1 }),
+    getDashboardStats: async () => {
+      calls.push('dashboard');
+      return {};
+    },
+  }, undefined, '/dashboard');
+
+  try {
+    app.ngOnInit();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    assert.equal(app.activeTab, 'dashboard');
+    assert.deepEqual(calls, ['dashboard']);
+
+    app.selectTab('offers');
+
+    assert.equal(app.testRouter.url, '/offers');
+    assert.equal(app.activeTab, 'offers');
+  } finally {
+    app.ngOnDestroy();
+  }
+});
 
 test('AppComponent filters applied offers and updates both offer lists after toggling application status', async () => {
   const unappliedJob = createJob();
