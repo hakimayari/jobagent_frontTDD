@@ -15,11 +15,11 @@ test('login component emits success after authenticating the supplied credential
   const emitted = [];
   component.authenticated.subscribe((user) => emitted.push(user));
   component.email = 'ayari.hakim1@gmail.com';
-  component.password = 'a-long-password';
+  component.password = 'fake-password';
 
   await component.submit();
 
-  assert.deepEqual(calls, [{ email: 'ayari.hakim1@gmail.com', password: 'a-long-password' }]);
+  assert.deepEqual(calls, [{ email: 'ayari.hakim1@gmail.com', password: 'fake-password' }]);
   assert.deepEqual(emitted, [{ id: 1, email: 'ayari.hakim1@gmail.com' }]);
   assert.equal(component.busy, false);
 });

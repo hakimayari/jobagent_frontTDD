@@ -101,6 +101,37 @@ test('scanRef allows documented environment examples with placeholder values', (
   assert.deepEqual(scanRef(pushedCommit, repository.base, repository.directory), []);
 });
 
+test('scanRef allows empty environment placeholders followed by other variables', (context) => {
+  const repository = createRepository(context);
+  const template = ['JWT_SECRET=', 'DB_PASSWORD=', 'GEMINI_API_KEY=', ''].join('\n');
+  const pushedCommit = repository.commitFile(
+    '.env.example',
+    template,
+  );
+
+  assert.deepEqual(scanRef(pushedCommit, repository.base, repository.directory), []);
+});
+
+test('scanRef allows configuration lookups and environment substitutions', (context) => {
+  const repository = createRepository(context);
+  repository.commitFile(
+    'src/config.ts',
+    [
+      "const secret = config.get<string>('JWT_SECRET');",
+      "const password = c.get<string>('DB_PASSWORD');",
+      'const token = this.getCookie(request.headers.cookie, SESSION_COOKIE);',
+    ].join('\n'),
+  );
+  const compose = [
+    'POSTGRES_PASSWORD: ${DB_',
+    'PASSWORD:-job',
+    'agent}\n',
+  ].join('');
+  const pushedCommit = repository.commitFile('docker-compose.yml', compose);
+
+  assert.deepEqual(scanRef(pushedCommit, repository.base, repository.directory), []);
+});
+
 test('scanRef still blocks an actual credential placed in an example file', (context) => {
   const repository = createRepository(context);
   const fakeKey = 'notARealCredential123456789';
