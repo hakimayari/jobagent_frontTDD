@@ -22,10 +22,18 @@ test('authentication adapter sends credentials only to the API and accepts the s
   await adapter.login('admin@example.com', 'password');
   await adapter.currentUser();
   await adapter.logout();
+  await adapter.requestPasswordReset('admin@example.com');
+  await adapter.completePasswordReset('reset-token', 'a sufficiently long password');
 
-  assert.deepEqual(requests.map(({ method, url, options }) => ({ method, url, withCredentials: options.withCredentials })), [
+  assert.deepEqual(requests.map(({ method, url, options }) => ({ method, url, withCredentials: options?.withCredentials })), [
     { method: 'POST', url: '/api/auth/login', withCredentials: true },
     { method: 'GET', url: '/api/auth/me', withCredentials: true },
     { method: 'POST', url: '/api/auth/logout', withCredentials: true },
+    { method: 'POST', url: '/api/auth/password-reset', withCredentials: undefined },
+    { method: 'POST', url: '/api/auth/password-reset/confirm', withCredentials: undefined },
+  ]);
+  assert.deepEqual(requests.slice(3).map(({ body }) => body), [
+    { email: 'admin@example.com' },
+    { token: 'reset-token', password: 'a sufficiently long password' },
   ]);
 });

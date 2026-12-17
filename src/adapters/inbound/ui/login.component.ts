@@ -1,13 +1,14 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, EventEmitter, Inject, Output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import type { AuthenticatedUser, AuthenticationPort } from '../../../application/ports/authentication.port';
 import { AUTHENTICATION_PORT } from '../../outbound/http/authentication.token';
 
 @Component({
   selector: 'app-login',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, RouterLink],
   templateUrl: './login.component.html',
 })
 export class LoginComponent {

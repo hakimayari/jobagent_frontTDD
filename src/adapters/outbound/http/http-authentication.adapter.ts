@@ -29,4 +29,18 @@ export class HttpAuthenticationAdapter implements AuthenticationPort {
       { withCredentials: true },
     ));
   }
+
+  requestPasswordReset(email: string): Promise<void> {
+    return firstValueFrom(this.http.post<void>(
+      '/api/auth/password-reset',
+      { email },
+    ));
+  }
+
+  completePasswordReset(token: string, password: string): Promise<void> {
+    return firstValueFrom(this.http.post<void>(
+      '/api/auth/password-reset/confirm',
+      { token, password },
+    ));
+  }
 }
