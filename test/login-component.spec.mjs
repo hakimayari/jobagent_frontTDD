@@ -4,6 +4,16 @@ import { loadTypeScriptModule } from './helpers/angular-component-loader.mjs';
 
 const { LoginComponent } = loadTypeScriptModule('src/adapters/inbound/ui/login.component.ts');
 
+test('login component toggles password visibility', () => {
+  const component = new LoginComponent({ login: async () => ({ id: 1, email: 'admin@example.com' }) });
+
+  assert.equal(component.passwordVisible, false);
+  component.togglePasswordVisibility();
+  assert.equal(component.passwordVisible, true);
+  component.togglePasswordVisibility();
+  assert.equal(component.passwordVisible, false);
+});
+
 test('login component emits success after authenticating the supplied credentials', async () => {
   const calls = [];
   const component = new LoginComponent({

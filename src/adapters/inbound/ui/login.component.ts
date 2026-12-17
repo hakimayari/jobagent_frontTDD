@@ -15,10 +15,15 @@ export class LoginComponent {
 
   email = '';
   password = '';
+  passwordVisible = false;
   busy = false;
   error = '';
 
   constructor(@Inject(AUTHENTICATION_PORT) private readonly authentication: AuthenticationPort) {}
+
+  togglePasswordVisibility(): void {
+    this.passwordVisible = !this.passwordVisible;
+  }
 
   async submit(): Promise<void> {
     if (this.busy) return;

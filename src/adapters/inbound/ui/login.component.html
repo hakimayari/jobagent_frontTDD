@@ -14,16 +14,34 @@
           autocomplete="username"
           required>
       </label>
-      <label class="grid gap-1 text-sm font-medium text-muted">
-        Mot de passe
+      <label class="text-sm font-medium text-muted" for="password">Mot de passe</label>
+      <div class="relative">
         <input
-          class="w-full rounded-md border border-line bg-white px-3 py-2.5 text-base text-ink"
-          type="password"
+          class="w-full rounded-md border border-line bg-white px-3 py-2.5 pr-12 text-base text-ink"
+          [type]="passwordVisible ? 'text' : 'password'"
+          id="password"
           name="password"
           [(ngModel)]="password"
           autocomplete="current-password"
           required>
-      </label>
+        <button
+          class="absolute inset-y-0 right-0 flex cursor-pointer items-center px-3 text-muted hover:text-ink"
+          type="button"
+          [attr.aria-label]="passwordVisible ? 'Masquer le mot de passe' : 'Afficher le mot de passe'"
+          [attr.aria-pressed]="passwordVisible"
+          (click)="togglePasswordVisibility()">
+          @if (passwordVisible) {
+            <svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8M9.9 5.2A10.7 10.7 0 0112 5c5 0 8.5 4.5 9.5 7-.4 1-1.2 2.1-2.3 3.2M6.2 6.2C3.9 7.7 2.8 9.8 2.5 12c.5 1.2 1.5 2.7 3.5 4a10.5 10.5 0 006 2c1 0 1.9-.1 2.7-.4" />
+            </svg>
+          } @else {
+            <svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z" />
+              <circle cx="12" cy="12" r="2.5" />
+            </svg>
+          }
+        </button>
+      </div>
 
       @if (error) { <p class="m-0 text-err" role="alert">{{ error }}</p> }
 
